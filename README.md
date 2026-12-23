@@ -191,13 +191,13 @@ This extension sends database metrics and Query Analytics to PMM. Kubernetes inf
 
 The controller reads `monitoringclasses` and `monitoringdestinations` and patches only their status. It also needs `get` on Secrets, and nothing more: it reads the token from a destination's credentials Secret each time it checks that destination, and never lists, watches or caches Secrets. It is the only monitoring extension that reads destination Secrets, and it never reads Instance credentials. Leader election uses a Role in the release namespace.
 
-The Secret `get` is cluster-wide, a known limit of this release (OpenEverest 2.0.0-dev.5): destination tokens live in the users' namespaces, which are not known when the chart is installed, so the chart cannot ship a namespaced Role for them. Narrowing the grant to the Secrets destinations reference is later work.
+The Secret `get` is cluster-wide, a known limit of this release (OpenEverest 2.0.0-alpha.2): destination tokens live in the users' namespaces, which are not known when the chart is installed, so the chart cannot ship a namespaced Role for them. Narrowing the grant to the Secrets destinations reference is later work.
 
 ## Compatibility
 
 | monitoring-pmm | OpenEverest | PMM server | Default pmm-client |
 |---|---|---|---|
-| `0.1.x` | 2.0.0-dev.5 and later | 3.x | 3.8.0 |
+| `0.1.x` | `2.0.0-alpha.2` and later | 3.x | 3.8.0 |
 
 `Chart.yaml` and the `MonitoringClass` carry the annotation `openeverest.io/contract-version`: the contract version of the OpenEverest core this build is made against, the oldest OpenEverest it works with. OpenEverest and its installers read it to decide whether they support the build. To run the build on an OpenEverest release that does not support it, set `compatibility.acknowledge.coreVersion` to that release.
 
