@@ -17,7 +17,7 @@ endpoints:
 ---
 # The chart's class, carrying the required agent values and claimed by the
 # controller.
-apiVersion: monitoring.openeverest.io/v1alpha1
+apiVersion: monitoring.openeverest.io/v1
 kind: MonitoringClass
 metadata:
   name: pmm

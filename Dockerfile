@@ -7,6 +7,9 @@ WORKDIR /workspace
 # Cache module downloads in their own layer.
 COPY go.mod go.mod
 COPY go.sum go.sum
+# The controller builds with the contract module in api/, which go.mod
+# replaces with that directory.
+COPY api/ api/
 RUN go mod download
 
 COPY cmd/ cmd/

@@ -35,17 +35,19 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/monitoring"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/monitoring"
+
+	pmm "github.com/openeverest/monitoring-pmm/api"
 )
 
 const (
 	// authMode is the pmm class's only authentication mode.
-	authMode = "ServiceAccountToken"
+	authMode = pmm.AuthModeServiceAccountToken
 	// credentialsKey is the credentials Secret key holding the PMM 3
 	// service-account token.
-	credentialsKey = "token"
+	credentialsKey = pmm.KeyToken
 )
 
 const (
@@ -63,7 +65,7 @@ type destinationParameters struct {
 
 // readiness is the Ready condition and serverVersion of a destination.
 type readiness struct {
-	reason  monitoringv1alpha1.ReadyReason
+	reason  monitoringv1.ReadyReason
 	message string
 	version string
 }
@@ -95,8 +97,8 @@ func NewDestinationReconciler(c client.Client, secrets client.Reader, opts Optio
 func (r *DestinationReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		Named("monitoring-pmm-destination").
-		For(&monitoringv1alpha1.MonitoringDestination{}, builder.WithPredicates(predicate.GenerationChangedPredicate{})).
-		Watches(&monitoringv1alpha1.MonitoringClass{}, handler.EnqueueRequestsFromMapFunc(r.destinationsOfClass),
+		For(&monitoringv1.MonitoringDestination{}, builder.WithPredicates(predicate.GenerationChangedPredicate{})).
+		Watches(&monitoringv1.MonitoringClass{}, handler.EnqueueRequestsFromMapFunc(r.destinationsOfClass),
 			builder.WithPredicates(predicate.GenerationChangedPredicate{})).
 		WithOptions(controller.Options{MaxConcurrentReconciles: 4}).
 		Complete(r)
@@ -105,7 +107,7 @@ func (r *DestinationReconciler) SetupWithManager(mgr ctrl.Manager) error {
 // Reconcile writes Ready and serverVersion; it never touches core's Accepted
 // condition or the bindings, whose Configured is provider-runtime's.
 func (r *DestinationReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	dst := &monitoringv1alpha1.MonitoringDestination{}
+	dst := &monitoringv1.MonitoringDestination{}
 	if err := r.client.Get(ctx, req.NamespacedName, dst); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
@@ -121,7 +123,7 @@ func (r *DestinationReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 	if err := r.classes.SetDestinationReady(ctx, dst, ready.reason, truncate(ready.message), ready.version); err != nil {
 		return ctrl.Result{}, err
 	}
-	if ready.reason != monitoringv1alpha1.ReasonReady {
+	if ready.reason != monitoringv1.ReasonReady {
 		return ctrl.Result{RequeueAfter: retryAfter(dst)}, nil
 	}
 	return ctrl.Result{RequeueAfter: recheckInterval}, nil
@@ -129,15 +131,15 @@ func (r *DestinationReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 
 // retryAfter waits as long as dst has been failing before this probe, from
 // retryInterval up to recheckInterval.
-func retryAfter(dst *monitoringv1alpha1.MonitoringDestination) time.Duration {
-	ready := meta.FindStatusCondition(dst.Status.Conditions, monitoringv1alpha1.MonitoringDestinationConditionReady)
+func retryAfter(dst *monitoringv1.MonitoringDestination) time.Duration {
+	ready := meta.FindStatusCondition(dst.Status.Conditions, monitoringv1.MonitoringDestinationConditionReady)
 	if ready == nil || ready.Status != metav1.ConditionFalse {
 		return retryInterval
 	}
 	return min(max(time.Since(ready.LastTransitionTime.Time), retryInterval), recheckInterval)
 }
 
-func (r *DestinationReconciler) check(ctx context.Context, dst *monitoringv1alpha1.MonitoringDestination) (readiness, error) {
+func (r *DestinationReconciler) check(ctx context.Context, dst *monitoringv1.MonitoringDestination) (readiness, error) {
 	params, err := decodeParameters(dst)
 	if err != nil {
 		return invalidParameters(err.Error()), nil
@@ -183,7 +185,7 @@ func (r *DestinationReconciler) check(ctx context.Context, dst *monitoringv1alph
 	return probe(ctx, httpClient, base, token), nil
 }
 
-func decodeParameters(dst *monitoringv1alpha1.MonitoringDestination) (destinationParameters, error) {
+func decodeParameters(dst *monitoringv1.MonitoringDestination) (destinationParameters, error) {
 	params := destinationParameters{}
 	if dst.Spec.Parameters == nil {
 		return params, nil
@@ -196,7 +198,7 @@ func decodeParameters(dst *monitoringv1alpha1.MonitoringDestination) (destinatio
 
 // tlsConfig is how the probe verifies the server, from spec.tls. The string
 // says why spec.tls cannot be honoured; the probe then does not run.
-func (r *DestinationReconciler) tlsConfig(ctx context.Context, dst *monitoringv1alpha1.MonitoringDestination) (*tls.Config, string, error) {
+func (r *DestinationReconciler) tlsConfig(ctx context.Context, dst *monitoringv1.MonitoringDestination) (*tls.Config, string, error) {
 	cfg := &tls.Config{MinVersion: tls.VersionTLS12}
 	if dst.Spec.TLS == nil {
 		return cfg, "", nil
@@ -227,11 +229,11 @@ func (r *DestinationReconciler) tlsConfig(ctx context.Context, dst *monitoringv1
 }
 
 func (r *DestinationReconciler) destinationsOfClass(ctx context.Context, obj client.Object) []reconcile.Request {
-	class, ok := obj.(*monitoringv1alpha1.MonitoringClass)
+	class, ok := obj.(*monitoringv1.MonitoringClass)
 	if !ok || !r.classes.OwnsClass(class) {
 		return nil
 	}
-	list := &monitoringv1alpha1.MonitoringDestinationList{}
+	list := &monitoringv1.MonitoringDestinationList{}
 	if err := r.client.List(ctx, list); err != nil {
 		log.FromContext(ctx).Error(err, "listing MonitoringDestinations failed")
 		return nil
@@ -254,13 +256,13 @@ func truncate(message string) string {
 }
 
 func unreachable(message string) readiness {
-	return readiness{reason: monitoringv1alpha1.ReasonUnreachable, message: message}
+	return readiness{reason: monitoringv1.ReasonUnreachable, message: message}
 }
 
 func unauthorized(message string) readiness {
-	return readiness{reason: monitoringv1alpha1.ReasonUnauthorized, message: message}
+	return readiness{reason: monitoringv1.ReasonUnauthorized, message: message}
 }
 
 func invalidParameters(message string) readiness {
-	return readiness{reason: monitoringv1alpha1.ReasonReadyInvalidParameters, message: message}
+	return readiness{reason: monitoringv1.ReasonReadyInvalidParameters, message: message}
 }

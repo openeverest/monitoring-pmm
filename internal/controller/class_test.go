@@ -28,7 +28,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 
 	"github.com/openeverest/monitoring-pmm/internal/controller"
 )
@@ -54,11 +54,11 @@ func TestClassReconcileClaimsOnlyClassesNamingTheController(t *testing.T) {
 			_, err := controller.NewClassReconciler(c, testControllerName).Reconcile(t.Context(), ctrl.Request{NamespacedName: client.ObjectKey{Name: tt.request}})
 			require.NoError(t, err)
 
-			classes := &monitoringv1alpha1.MonitoringClassList{}
+			classes := &monitoringv1.MonitoringClassList{}
 			require.NoError(t, c.List(t.Context(), classes))
 			var claimed []string
 			for _, class := range classes.Items {
-				accepted := meta.FindStatusCondition(class.Status.Conditions, monitoringv1alpha1.MonitoringClassConditionAccepted)
+				accepted := meta.FindStatusCondition(class.Status.Conditions, monitoringv1.MonitoringClassConditionAccepted)
 				if accepted == nil {
 					continue
 				}

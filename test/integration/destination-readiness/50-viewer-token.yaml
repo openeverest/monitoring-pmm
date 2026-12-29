@@ -7,7 +7,7 @@ type: Opaque
 stringData:
   token: glsa_chainsaw-viewer-token
 ---
-apiVersion: monitoring.openeverest.io/v1alpha1
+apiVersion: monitoring.openeverest.io/v1
 kind: MonitoringDestination
 metadata:
   name: pmm-viewer-it

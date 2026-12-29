@@ -15,8 +15,8 @@ _IMG_TAG  = $(lastword $(subst :, ,$(IMG)))
 
 # CRDs of the openeverest core version pinned in go.mod, for the integration
 # tests.
-OPENEVEREST_MODULE = github.com/openeverest/openeverest/v2
-OPENEVEREST_CRDS = $$(go list -m -f '{{.Dir}}' $(OPENEVEREST_MODULE))/config/crd/bases
+OPENEVEREST_MODULE = github.com/openeverest/openeverest/api/v2
+OPENEVEREST_CRDS = $$(go list -m -f '{{.Dir}}' $(OPENEVEREST_MODULE))/crds
 
 # pmm-client image and version the integration tests install the class with
 AGENT_IMAGE ?= percona/pmm-client:3.8.0
@@ -31,7 +31,7 @@ API_DIR ?= api
 API_SCHEMAS = destination-parameters instance-parameters
 
 # Namespace the extension is installed into
-NAMESPACE ?= everest-system
+NAMESPACE ?= openeverest-system
 
 # k3d cluster used by the integration tests
 K3D_CLUSTER_NAME ?= monitoring-pmm-test
@@ -147,8 +147,10 @@ load-image: ## Import IMG into the k3d cluster.
 .PHONY: install-crds
 install-crds: ## Install the OpenEverest CRDs of the core version pinned in go.mod.
 	go mod download $(OPENEVEREST_MODULE)
-	kubectl apply --server-side -f $(OPENEVEREST_CRDS)
-	kubectl wait --for=condition=Established --timeout=60s -f $(OPENEVEREST_CRDS)
+	@# The kustomization in the crds directory lists the CRDs; kubectl wait has
+	@# no -k, so it reads them from kubectl kustomize.
+	kubectl apply --server-side -k $(OPENEVEREST_CRDS)
+	kubectl kustomize $(OPENEVEREST_CRDS) | kubectl wait --for=condition=Established --timeout=60s -f -
 
 .PHONY: deploy-ci
 deploy-ci: ## Install the chart with IMG (already imported into k3d).
