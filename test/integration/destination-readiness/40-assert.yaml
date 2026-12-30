@@ -1,5 +1,5 @@
 ---
-apiVersion: monitoring.openeverest.io/v1alpha1
+apiVersion: monitoring.openeverest.io/v1
 kind: MonitoringDestination
 metadata:
   name: pmm-missing-it

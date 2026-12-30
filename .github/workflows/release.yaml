@@ -92,7 +92,7 @@ jobs:
       - name: Verify the image links the core the chart is stamped for
         env:
           IMAGE: ${{ env.REGISTRY }}/${{ github.repository_owner }}/monitoring-pmm:${{ steps.version.outputs.version }}
-          CORE: github.com/openeverest/openeverest/v2
+          CORE: github.com/openeverest/openeverest/api/v2
         run: |
           docker create --name controller "$IMAGE" >/dev/null
           docker cp controller:/controller controller-bin
@@ -137,7 +137,7 @@ jobs:
           \`\`\`bash
           helm install monitoring-pmm \\
             oci://${REGISTRY}/${OWNER}/charts/monitoring-pmm \\
-            --version ${VERSION} -n everest-system
+            --version ${VERSION} -n openeverest-system
           \`\`\`
           EOF
 

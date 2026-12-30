@@ -29,7 +29,7 @@ import (
 
 	"k8s.io/apimachinery/pkg/util/version"
 
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 )
 
 const (
@@ -146,7 +146,7 @@ func probe(ctx context.Context, httpClient *http.Client, base *url.URL, token st
 	}
 	if v.Major() != supportedMajor {
 		return readiness{
-			reason:  monitoringv1alpha1.ReasonUnsupportedServerVersion,
+			reason:  monitoringv1.ReasonUnsupportedServerVersion,
 			message: fmt.Sprintf("PMM server %s is not supported; the pmm class supports PMM 3 only", v),
 			version: v.String(),
 		}
@@ -162,22 +162,22 @@ func checkAdminRole(ctx context.Context, httpClient *http.Client, base *url.URL,
 	status, _, err := get(ctx, httpClient, endpoint, token)
 	switch {
 	case err != nil:
-		return readiness{reason: monitoringv1alpha1.ReasonUnreachable, message: err.Error(), version: version}
+		return readiness{reason: monitoringv1.ReasonUnreachable, message: err.Error(), version: version}
 	case status == http.StatusUnauthorized || status == http.StatusForbidden:
 		return readiness{
-			reason:  monitoringv1alpha1.ReasonUnauthorized,
+			reason:  monitoringv1.ReasonUnauthorized,
 			message: fmt.Sprintf("token lacks the Admin role pmm-agent needs: GET %s returned HTTP %d", endpoint, status),
 			version: version,
 		}
 	case status != http.StatusOK:
 		return readiness{
-			reason:  monitoringv1alpha1.ReasonUnreachable,
+			reason:  monitoringv1.ReasonUnreachable,
 			message: fmt.Sprintf("GET %s returned HTTP %d", endpoint, status),
 			version: version,
 		}
 	}
 	return readiness{
-		reason:  monitoringv1alpha1.ReasonReady,
+		reason:  monitoringv1.ReasonReady,
 		message: fmt.Sprintf("PMM server %s is reachable and the token has the Admin role pmm-agent needs", version),
 		version: version,
 	}

@@ -37,7 +37,7 @@ PMM 3 only: a PMM 2 server is reported as `UnsupportedServerVersion`.
 ## Install
 
 ```sh
-helm install monitoring-pmm oci://ghcr.io/openeverest/charts/monitoring-pmm -n everest-system \
+helm install monitoring-pmm oci://ghcr.io/openeverest/charts/monitoring-pmm -n openeverest-system \
   --set class.agentImage=percona/pmm-client:3.8.0 \
   --set class.agentVersion=3.8.0
 kubectl get monitoringclass pmm   # ACCEPTED shows Accepted once the controller has claimed the class
@@ -80,7 +80,7 @@ Several destinations, of any class, may share a Secret.
 ### 3. Create the destination
 
 ```yaml
-apiVersion: monitoring.openeverest.io/v1alpha1
+apiVersion: monitoring.openeverest.io/v1
 kind: MonitoringDestination
 metadata:
   name: pmm-prod
@@ -221,7 +221,7 @@ make generate           # ClusterRole from the kubebuilder markers in internal/c
 make helm-lint helm-template
 ```
 
-`make generate` renders the schemas with the class generator of OpenEverest core (`go run github.com/openeverest/openeverest/v2/pkg/classgen/cmd@<version>`, pinned in `api/schema.go`), then stamps the chart with `go tool classgen stamp`. classgen is a tool of the controller's module, so it runs against the core in `go.mod`, the one the controller links, and stamps that core's contract version: it writes the `openeverest.io/contract-version` annotation into `Chart.yaml`, and the helper `templates/_openeverest_contract.tpl`, which puts it on the MonitoringClass. Never edit either by hand; run `make generate` after bumping the core in `go.mod`. `make verify`, run by CI, fails when a generated file or the stamp is out of date, then runs `go tool classgen verify`, which renders the chart and checks that the MonitoringClass carries the stamp. On a tag, the release workflow runs it with `--release`, which also fails while the stamp is the development value of an unreleased core, and checks that the image links the core in `go.mod`.
+`make generate` renders the schemas with classgen, the class generator of provider-sdk (`go tool classgen`, run by the `go:generate` lines of `api/schema.go`), then stamps the chart with `go tool classgen stamp`. classgen is a tool of the controller's module, which requires the `api` module through a `replace` to `./api`, so it runs against the core in `go.mod`, the one the controller links, renders the schemas with it and stamps that core's contract version: it writes the `openeverest.io/contract-version` annotation into `Chart.yaml`, and the helper `templates/_openeverest_contract.tpl`, which puts it on the MonitoringClass. Never edit either by hand; run `make generate` after bumping the core in `go.mod`. `make verify`, run by CI, fails when a generated file or the stamp is out of date, then runs `go tool classgen verify`, which renders the chart and checks that the MonitoringClass carries the stamp. On a tag, the release workflow runs it with `--release`, which also fails while the stamp is the development value of an unreleased core, and checks that the image links the core in `go.mod`.
 
 Integration tests (chainsaw) run the chart against a fake PMM server in k3d. The cluster holds only the OpenEverest CRDs, taken from the core module version pinned in `go.mod`, not core itself:
 

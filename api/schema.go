@@ -22,20 +22,21 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
-// The schemas are generated from the types with the class generator of the
-// OpenEverest core module; make generate runs it and copies them into the
+// The schemas are generated from the types with classgen, the class
+// generator of provider-sdk; make generate runs it and copies them into the
 // chart, whose MonitoringClass publishes them. provider-sdk reads the two
 // files by name at the module root, so keep their names and location.
 //
-// The generator runs with go run rather than as a tool of this module: a
-// tool requirement is part of the module graph, so its core would become a
-// minimum for every provider that imports this module, and no released core
-// has `go tool classgen` yet. With the first that does, this module requires
-// it as a tool at that release and runs `go tool classgen --package .`.
+// classgen runs as a tool of the controller's module, in the directory
+// above, which requires this module through a replace: classgen writes for
+// the OpenEverest core of the module it runs in, and refuses to run anywhere
+// else, so the schemas and the chart's stamp come from the core the
+// controller links. This module requires nothing from OpenEverest, so the
+// providers that import it don't either.
 //
-//go:generate -command classgen go run github.com/openeverest/openeverest/v2/pkg/classgen/cmd@v2.0.0-dev.2.0.20261109211638-f8f6240f45bf --package .
-//go:generate classgen --type DestinationParameters --output zz_generated.destination-parameters.yaml
-//go:generate classgen --type InstanceParameters --output zz_generated.instance-parameters.yaml
+//go:generate -command classgen go -C .. tool classgen --package github.com/openeverest/monitoring-pmm/api
+//go:generate classgen --type DestinationParameters --output api/zz_generated.destination-parameters.yaml
+//go:generate classgen --type InstanceParameters --output api/zz_generated.instance-parameters.yaml
 
 //go:embed zz_generated.destination-parameters.yaml
 var destinationParametersSchema []byte

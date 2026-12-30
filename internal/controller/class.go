@@ -26,8 +26,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/monitoring"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/monitoring"
 )
 
 // FieldOwner is the server-side-apply field manager of everything this
@@ -63,10 +63,10 @@ func NewClassReconciler(c client.Client, controllerName string) *ClassReconciler
 func (r *ClassReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		Named("monitoring-pmm-class").
-		For(&monitoringv1alpha1.MonitoringClass{}, builder.WithPredicates(
+		For(&monitoringv1.MonitoringClass{}, builder.WithPredicates(
 			predicate.GenerationChangedPredicate{},
 			predicate.NewPredicateFuncs(func(obj client.Object) bool {
-				class, ok := obj.(*monitoringv1alpha1.MonitoringClass)
+				class, ok := obj.(*monitoringv1.MonitoringClass)
 				return ok && r.classes.OwnsClass(class)
 			}),
 		)).
@@ -76,7 +76,7 @@ func (r *ClassReconciler) SetupWithManager(mgr ctrl.Manager) error {
 // Reconcile claims a class naming the controller; a failed claim is retried
 // with backoff. Any other class stays unclaimed.
 func (r *ClassReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	class := &monitoringv1alpha1.MonitoringClass{}
+	class := &monitoringv1.MonitoringClass{}
 	if err := r.classes.Client.Get(ctx, req.NamespacedName, class); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}

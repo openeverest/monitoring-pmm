@@ -21,9 +21,6 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -43,10 +40,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/yaml"
 
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
-	contractmonitoring "github.com/openeverest/openeverest/v2/contract/monitoring"
-	"github.com/openeverest/openeverest/v2/provider-runtime/monitoring"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	contractmonitoring "github.com/openeverest/openeverest/api/v2/contract/monitoring"
+	"github.com/openeverest/openeverest/api/v2/crds"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/monitoring"
 
 	"github.com/openeverest/monitoring-pmm/internal/controller"
 )
@@ -67,26 +65,23 @@ func newFakeClient(t *testing.T, objs ...client.Object) client.WithWatch { //nol
 	t.Helper()
 	s := runtime.NewScheme()
 	require.NoError(t, clientgoscheme.AddToScheme(s))
-	require.NoError(t, monitoringv1alpha1.AddToScheme(s))
+	require.NoError(t, monitoringv1.AddToScheme(s))
 	return fake.NewClientBuilder().
 		WithScheme(s).
 		WithTypeConverters(crdTypeConverter(t), managedfields.NewDeducedTypeConverter()).
 		WithObjects(objs...).
-		WithStatusSubresource(&monitoringv1alpha1.MonitoringClass{}, &monitoringv1alpha1.MonitoringDestination{}).
+		WithStatusSubresource(&monitoringv1.MonitoringClass{}, &monitoringv1.MonitoringDestination{}).
 		Build()
 }
 
 // crdTypeConverter makes the fake client's server-side apply follow core's
 // CRD schemas (conditions merged by type) instead of treating every list as
-// atomic. The CRDs come from the core module go.mod pins.
+// atomic. The CRDs are those of the api module go.mod pins.
 func crdTypeConverter(t *testing.T) managedfields.TypeConverter { //nolint:ireturn // the fake client takes the interface
 	t.Helper()
-	dir, err := exec.CommandContext(t.Context(), "go", "list", "-m", "-f", "{{.Dir}}", "github.com/openeverest/openeverest/v2").Output()
-	require.NoError(t, err)
-	crds := os.DirFS(filepath.Join(strings.TrimSpace(string(dir)), "config", "crd", "bases"))
 	models := map[string]*spec.Schema{}
 	for _, plural := range []string{"monitoringclasses", "monitoringdestinations"} {
-		raw, err := fs.ReadFile(crds, "monitoring.openeverest.io_"+plural+".yaml")
+		raw, err := fs.ReadFile(crds.CRDs, "monitoring.openeverest.io_"+plural+".yaml")
 		require.NoError(t, err)
 		crd := &apiextensionsv1.CustomResourceDefinition{}
 		require.NoError(t, yaml.Unmarshal(raw, crd))
@@ -110,16 +105,16 @@ func crdTypeConverter(t *testing.T) managedfields.TypeConverter { //nolint:iretu
 // claims classes by.
 const testControllerName = "openeverest.io/monitoring-pmm"
 
-func pmmClass() *monitoringv1alpha1.MonitoringClass {
+func pmmClass() *monitoringv1.MonitoringClass {
 	return pmmClassNamed("pmm")
 }
 
-func pmmClassNamed(name string) *monitoringv1alpha1.MonitoringClass {
-	return &monitoringv1alpha1.MonitoringClass{
+func pmmClassNamed(name string) *monitoringv1.MonitoringClass {
+	return &monitoringv1.MonitoringClass{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Generation: 1},
-		Spec: monitoringv1alpha1.MonitoringClassSpec{
+		Spec: monitoringv1.MonitoringClassSpec{
 			ControllerName:  testControllerName,
-			ProviderManaged: &monitoringv1alpha1.ProviderManagedFulfilment{Integration: "pmm"},
+			ProviderManaged: &monitoringv1.ProviderManagedFulfilment{Integration: "pmm"},
 			AuthModes: []common.AuthMode{{
 				Name:        "ServiceAccountToken",
 				Credentials: &common.CredentialKeys{Required: []string{"token"}},
@@ -128,21 +123,21 @@ func pmmClassNamed(name string) *monitoringv1alpha1.MonitoringClass {
 	}
 }
 
-func prometheusClass() *monitoringv1alpha1.MonitoringClass {
-	return &monitoringv1alpha1.MonitoringClass{
+func prometheusClass() *monitoringv1.MonitoringClass {
+	return &monitoringv1.MonitoringClass{
 		ObjectMeta: metav1.ObjectMeta{Name: "prometheus", Generation: 1},
-		Spec: monitoringv1alpha1.MonitoringClassSpec{
+		Spec: monitoringv1.MonitoringClassSpec{
 			ControllerName:   "openeverest.io/monitoring-prometheus",
-			ExtensionManaged: &monitoringv1alpha1.ExtensionManagedFulfilment{},
+			ExtensionManaged: &monitoringv1.ExtensionManagedFulfilment{},
 			AuthModes:        []common.AuthMode{{Name: common.AuthModeAnonymous}},
 		},
 	}
 }
 
-func destination(class, url string) *monitoringv1alpha1.MonitoringDestination {
-	return &monitoringv1alpha1.MonitoringDestination{
+func destination(class, url string) *monitoringv1.MonitoringDestination {
+	return &monitoringv1.MonitoringDestination{
 		ObjectMeta: metav1.ObjectMeta{Name: testDestination, Namespace: testNamespace, Generation: 1},
-		Spec: monitoringv1alpha1.MonitoringDestinationSpec{
+		Spec: monitoringv1.MonitoringDestinationSpec{
 			ClassRef:   common.ObjectRef{Name: class},
 			Parameters: &runtime.RawExtension{Raw: []byte(`{"url":"` + url + `"}`)},
 			Authentication: common.Authentication{
@@ -207,23 +202,23 @@ func serve(t *testing.T, h http.Handler) string {
 }
 
 // reconcile serves the pmm class; httptest servers listen on loopback.
-func reconcile(t *testing.T, c client.Client) (ctrl.Result, *monitoringv1alpha1.MonitoringDestination) {
+func reconcile(t *testing.T, c client.Client) (ctrl.Result, *monitoringv1.MonitoringDestination) {
 	t.Helper()
 	return reconcileWith(t, c, controller.Options{ControllerName: testControllerName, AllowLoopback: true})
 }
 
-func reconcileWith(t *testing.T, c client.Client, opts controller.Options) (ctrl.Result, *monitoringv1alpha1.MonitoringDestination) {
+func reconcileWith(t *testing.T, c client.Client, opts controller.Options) (ctrl.Result, *monitoringv1.MonitoringDestination) {
 	t.Helper()
 	res, err := controller.NewDestinationReconciler(c, c, opts).Reconcile(t.Context(), ctrl.Request{NamespacedName: destinationKey()})
 	require.NoError(t, err)
-	dst := &monitoringv1alpha1.MonitoringDestination{}
+	dst := &monitoringv1.MonitoringDestination{}
 	require.NoError(t, c.Get(t.Context(), destinationKey(), dst))
 	return res, dst
 }
 
-func readyCondition(t *testing.T, dst *monitoringv1alpha1.MonitoringDestination) metav1.Condition {
+func readyCondition(t *testing.T, dst *monitoringv1.MonitoringDestination) metav1.Condition {
 	t.Helper()
-	ready := meta.FindStatusCondition(dst.Status.Conditions, monitoringv1alpha1.MonitoringDestinationConditionReady)
+	ready := meta.FindStatusCondition(dst.Status.Conditions, monitoringv1.MonitoringDestinationConditionReady)
 	require.NotNil(t, ready)
 	return *ready
 }
@@ -250,7 +245,7 @@ func TestDestinationReadiness(t *testing.T) {
 		name        string
 		url         func(t *testing.T) string
 		secret      *corev1.Secret
-		wantReason  monitoringv1alpha1.ReadyReason
+		wantReason  monitoringv1.ReadyReason
 		wantMessage string
 		notMessage  string
 		wantVersion string
@@ -260,7 +255,7 @@ func TestDestinationReadiness(t *testing.T) {
 			name:        "PMM 3 server accepting the token",
 			url:         server(pmmServer("3.8.0")),
 			secret:      tokenSecret("token", testToken),
-			wantReason:  monitoringv1alpha1.ReasonReady,
+			wantReason:  monitoringv1.ReasonReady,
 			wantMessage: "PMM server 3.8.0 is reachable and the token has the Admin role pmm-agent needs",
 			wantVersion: "3.8.0",
 			wantRequeue: 5 * time.Minute,
@@ -269,7 +264,7 @@ func TestDestinationReadiness(t *testing.T) {
 			name:        "token without the Admin role",
 			url:         server(pmmServer("3.8.0")),
 			secret:      tokenSecret("token", testViewerToken),
-			wantReason:  monitoringv1alpha1.ReasonUnauthorized,
+			wantReason:  monitoringv1.ReasonUnauthorized,
 			wantMessage: "token lacks the Admin role pmm-agent needs: GET http://127.0.0.1",
 			wantVersion: "3.8.0",
 			wantRequeue: time.Minute,
@@ -278,7 +273,7 @@ func TestDestinationReadiness(t *testing.T) {
 			name:        "settings API failing",
 			url:         server(settingsFailing),
 			secret:      tokenSecret("token", testToken),
-			wantReason:  monitoringv1alpha1.ReasonUnreachable,
+			wantReason:  monitoringv1.ReasonUnreachable,
 			wantMessage: "/v1/server/settings returned HTTP 500",
 			notMessage:  "internal details",
 			wantVersion: "3.8.0",
@@ -288,7 +283,7 @@ func TestDestinationReadiness(t *testing.T) {
 			name:        "token with a trailing newline",
 			url:         server(pmmServer("3.8.0")),
 			secret:      tokenSecret("token", testToken+"\n"),
-			wantReason:  monitoringv1alpha1.ReasonReady,
+			wantReason:  monitoringv1.ReasonReady,
 			wantMessage: "PMM server 3.8.0 is reachable",
 			wantVersion: "3.8.0",
 			wantRequeue: 5 * time.Minute,
@@ -297,7 +292,7 @@ func TestDestinationReadiness(t *testing.T) {
 			name:        "token rejected",
 			url:         server(pmmServer("3.8.0")),
 			secret:      tokenSecret("token", "glsa_revoked"),
-			wantReason:  monitoringv1alpha1.ReasonUnauthorized,
+			wantReason:  monitoringv1.ReasonUnauthorized,
 			wantMessage: "HTTP 401",
 			wantRequeue: time.Minute,
 		},
@@ -305,7 +300,7 @@ func TestDestinationReadiness(t *testing.T) {
 			name:        "PMM 2 server",
 			url:         server(pmmServer("2.44.1")),
 			secret:      tokenSecret("token", testToken),
-			wantReason:  monitoringv1alpha1.ReasonUnsupportedServerVersion,
+			wantReason:  monitoringv1.ReasonUnsupportedServerVersion,
 			wantMessage: "PMM server 2.44.1 is not supported",
 			wantVersion: "2.44.1",
 			wantRequeue: time.Minute,
@@ -314,7 +309,7 @@ func TestDestinationReadiness(t *testing.T) {
 			name:        "major version only",
 			url:         server(pmmServer("3")),
 			secret:      tokenSecret("token", testToken),
-			wantReason:  monitoringv1alpha1.ReasonUnreachable,
+			wantReason:  monitoringv1.ReasonUnreachable,
 			wantMessage: "did not return a PMM server version",
 			wantRequeue: time.Minute,
 		},
@@ -322,7 +317,7 @@ func TestDestinationReadiness(t *testing.T) {
 			name:        "version that is not semver",
 			url:         server(pmmServer("3.x")),
 			secret:      tokenSecret("token", testToken),
-			wantReason:  monitoringv1alpha1.ReasonUnreachable,
+			wantReason:  monitoringv1.ReasonUnreachable,
 			wantMessage: "did not return a PMM server version",
 			wantRequeue: time.Minute,
 		},
@@ -330,7 +325,7 @@ func TestDestinationReadiness(t *testing.T) {
 			name:        "empty version",
 			url:         server(pmmServer("")),
 			secret:      tokenSecret("token", testToken),
-			wantReason:  monitoringv1alpha1.ReasonUnreachable,
+			wantReason:  monitoringv1.ReasonUnreachable,
 			wantMessage: "did not return a PMM server version",
 			wantRequeue: time.Minute,
 		},
@@ -338,7 +333,7 @@ func TestDestinationReadiness(t *testing.T) {
 			name:        "HTML login page",
 			url:         server(reply(http.StatusOK, "<html><body>Sign in</body></html>")),
 			secret:      tokenSecret("token", testToken),
-			wantReason:  monitoringv1alpha1.ReasonUnreachable,
+			wantReason:  monitoringv1.ReasonUnreachable,
 			wantMessage: "did not return a PMM server version",
 			notMessage:  "Sign in",
 			wantRequeue: time.Minute,
@@ -347,7 +342,7 @@ func TestDestinationReadiness(t *testing.T) {
 			name:        "malformed JSON",
 			url:         server(reply(http.StatusOK, `{"version":"3.8.0"`)),
 			secret:      tokenSecret("token", testToken),
-			wantReason:  monitoringv1alpha1.ReasonUnreachable,
+			wantReason:  monitoringv1.ReasonUnreachable,
 			wantMessage: "did not return a PMM server version",
 			wantRequeue: time.Minute,
 		},
@@ -355,7 +350,7 @@ func TestDestinationReadiness(t *testing.T) {
 			name:        "reply over 64 KiB",
 			url:         server(reply(http.StatusOK, oversized)),
 			secret:      tokenSecret("token", testToken),
-			wantReason:  monitoringv1alpha1.ReasonUnreachable,
+			wantReason:  monitoringv1.ReasonUnreachable,
 			wantMessage: "did not return a PMM server version",
 			wantRequeue: time.Minute,
 		},
@@ -363,7 +358,7 @@ func TestDestinationReadiness(t *testing.T) {
 			name:        "redirect",
 			url:         server(http.RedirectHandler("https://pmm.attacker.example/steal?token=1", http.StatusFound)),
 			secret:      tokenSecret("token", testToken),
-			wantReason:  monitoringv1alpha1.ReasonUnreachable,
+			wantReason:  monitoringv1.ReasonUnreachable,
 			wantMessage: "HTTP 302: server redirected to pmm.attacker.example; redirects are not followed",
 			notMessage:  "steal",
 			wantRequeue: time.Minute,
@@ -372,7 +367,7 @@ func TestDestinationReadiness(t *testing.T) {
 			name:        "server error",
 			url:         server(reply(http.StatusInternalServerError, "stack trace with internal details")),
 			secret:      tokenSecret("token", testToken),
-			wantReason:  monitoringv1alpha1.ReasonUnreachable,
+			wantReason:  monitoringv1.ReasonUnreachable,
 			wantMessage: "HTTP 500",
 			notMessage:  "internal details",
 			wantRequeue: time.Minute,
@@ -381,7 +376,7 @@ func TestDestinationReadiness(t *testing.T) {
 			name:        "not a PMM server",
 			url:         server(http.NotFoundHandler()),
 			secret:      tokenSecret("token", testToken),
-			wantReason:  monitoringv1alpha1.ReasonUnreachable,
+			wantReason:  monitoringv1.ReasonUnreachable,
 			wantMessage: "HTTP 404",
 			wantRequeue: time.Minute,
 		},
@@ -389,7 +384,7 @@ func TestDestinationReadiness(t *testing.T) {
 			name:        "connection refused",
 			url:         closedServer,
 			secret:      tokenSecret("token", testToken),
-			wantReason:  monitoringv1alpha1.ReasonUnreachable,
+			wantReason:  monitoringv1.ReasonUnreachable,
 			wantMessage: "connection refused",
 			wantRequeue: time.Minute,
 		},
@@ -397,7 +392,7 @@ func TestDestinationReadiness(t *testing.T) {
 			name:        "URL without a scheme",
 			url:         func(*testing.T) string { return "pmm.example.com" },
 			secret:      tokenSecret("token", testToken),
-			wantReason:  monitoringv1alpha1.ReasonReadyInvalidParameters,
+			wantReason:  monitoringv1.ReasonReadyInvalidParameters,
 			wantMessage: `parameters.url "pmm.example.com" is not an http(s) URL`,
 			wantRequeue: time.Minute,
 		},
@@ -405,14 +400,14 @@ func TestDestinationReadiness(t *testing.T) {
 			name:        "URL not set",
 			url:         func(*testing.T) string { return "" },
 			secret:      tokenSecret("token", testToken),
-			wantReason:  monitoringv1alpha1.ReasonReadyInvalidParameters,
+			wantReason:  monitoringv1.ReasonReadyInvalidParameters,
 			wantMessage: "parameters.url is not set",
 			wantRequeue: time.Minute,
 		},
 		{
 			name:        "credentials Secret missing",
 			url:         unexpectedServer,
-			wantReason:  monitoringv1alpha1.ReasonUnauthorized,
+			wantReason:  monitoringv1.ReasonUnauthorized,
 			wantMessage: `credentials Secret "pmm-prod-token" not found`,
 			wantRequeue: time.Minute,
 		},
@@ -420,7 +415,7 @@ func TestDestinationReadiness(t *testing.T) {
 			name:        "credentials Secret without token",
 			url:         unexpectedServer,
 			secret:      tokenSecret("apiKey", testToken),
-			wantReason:  monitoringv1alpha1.ReasonUnauthorized,
+			wantReason:  monitoringv1.ReasonUnauthorized,
 			wantMessage: `credentials Secret "pmm-prod-token" has no "token" key`,
 			wantRequeue: time.Minute,
 		},
@@ -470,7 +465,7 @@ func TestDestinationRetryBacksOffWhileFailing(t *testing.T) {
 			dst := destination("pmm", serve(t, pmmServer("3.8.0")))
 			if tt.previous != "" {
 				dst.Status.Conditions = []metav1.Condition{{
-					Type:               monitoringv1alpha1.MonitoringDestinationConditionReady,
+					Type:               monitoringv1.MonitoringDestinationConditionReady,
 					Status:             tt.previous,
 					Reason:             "Previous",
 					LastTransitionTime: metav1.NewTime(time.Now().Add(-tt.since)),
@@ -479,7 +474,7 @@ func TestDestinationRetryBacksOffWhileFailing(t *testing.T) {
 
 			res, got := reconcile(t, newFakeClient(t, pmmClass(), dst, tokenSecret("token", "glsa_revoked")))
 
-			assert.Equal(t, string(monitoringv1alpha1.ReasonUnauthorized), readyCondition(t, got).Reason)
+			assert.Equal(t, string(monitoringv1.ReasonUnauthorized), readyCondition(t, got).Reason)
 			assert.InDelta(t, float64(tt.want), float64(res.RequeueAfter), float64(5*time.Second))
 		})
 	}
@@ -514,7 +509,7 @@ func TestDestinationProbeRefusesAddresses(t *testing.T) {
 			res, dst := reconcileWith(t, c, controller.Options{ControllerName: testControllerName})
 
 			ready := readyCondition(t, dst)
-			assert.Equal(t, string(monitoringv1alpha1.ReasonUnreachable), ready.Reason)
+			assert.Equal(t, string(monitoringv1.ReasonUnreachable), ready.Reason)
 			assert.Contains(t, ready.Message, "refusing to connect to")
 			assert.Contains(t, ready.Message, tt.wantMessage)
 			assert.Equal(t, time.Minute, res.RequeueAfter)
@@ -529,7 +524,7 @@ func TestDestinationProbeReachesLoopbackWhenAllowed(t *testing.T) {
 
 	_, dst := reconcileWith(t, c, controller.Options{ControllerName: testControllerName, AllowLoopback: true})
 
-	assert.Equal(t, string(monitoringv1alpha1.ReasonReady), readyCondition(t, dst).Reason)
+	assert.Equal(t, string(monitoringv1.ReasonReady), readyCondition(t, dst).Reason)
 	assert.Equal(t, "3.8.0", dst.Status.ServerVersion)
 }
 
@@ -541,7 +536,7 @@ func TestDestinationReadyMessageIsTruncated(t *testing.T) {
 	_, dst := reconcile(t, c)
 
 	ready := readyCondition(t, dst)
-	assert.Equal(t, string(monitoringv1alpha1.ReasonUnreachable), ready.Reason)
+	assert.Equal(t, string(monitoringv1.ReasonUnreachable), ready.Reason)
 	assert.Len(t, ready.Message, 1<<10)
 	assert.True(t, strings.HasSuffix(ready.Message, "..."), ready.Message)
 }
@@ -558,45 +553,45 @@ func TestDestinationTLS(t *testing.T) {
 		name        string
 		tls         *common.TLSConfig
 		caSecret    func(s *httptest.Server) map[string][]byte
-		wantReason  monitoringv1alpha1.ReadyReason
+		wantReason  monitoringv1.ReadyReason
 		wantMessage string
 	}{
 		{
 			name:        "system trust store by default",
-			wantReason:  monitoringv1alpha1.ReasonUnreachable,
+			wantReason:  monitoringv1.ReasonUnreachable,
 			wantMessage: "certificate signed by unknown authority",
 		},
 		{
 			name:        "verification skipped",
 			tls:         &common.TLSConfig{InsecureSkipVerify: true},
-			wantReason:  monitoringv1alpha1.ReasonReady,
+			wantReason:  monitoringv1.ReasonReady,
 			wantMessage: "PMM server 3.8.0 is reachable",
 		},
 		{
 			name:        "CA bundle of the server",
 			tls:         &common.TLSConfig{CA: caRef},
 			caSecret:    func(s *httptest.Server) map[string][]byte { return map[string][]byte{"ca.crt": serverCA(s)} },
-			wantReason:  monitoringv1alpha1.ReasonReady,
+			wantReason:  monitoringv1.ReasonReady,
 			wantMessage: "PMM server 3.8.0 is reachable",
 		},
 		{
 			name:        "CA Secret missing",
 			tls:         &common.TLSConfig{CA: caRef},
-			wantReason:  monitoringv1alpha1.ReasonReadyInvalidParameters,
+			wantReason:  monitoringv1.ReasonReadyInvalidParameters,
 			wantMessage: `CA bundle key "ca.crt" of Secret "pmm-ca": Secret not found`,
 		},
 		{
 			name:        "CA key missing",
 			tls:         &common.TLSConfig{CA: caRef},
 			caSecret:    func(s *httptest.Server) map[string][]byte { return map[string][]byte{"tls.crt": serverCA(s)} },
-			wantReason:  monitoringv1alpha1.ReasonReadyInvalidParameters,
+			wantReason:  monitoringv1.ReasonReadyInvalidParameters,
 			wantMessage: `CA bundle key "ca.crt" of Secret "pmm-ca": key not found`,
 		},
 		{
 			name:        "CA bundle that is not PEM",
 			tls:         &common.TLSConfig{CA: caRef},
 			caSecret:    func(*httptest.Server) map[string][]byte { return map[string][]byte{"ca.crt": []byte("not a bundle")} },
-			wantReason:  monitoringv1alpha1.ReasonReadyInvalidParameters,
+			wantReason:  monitoringv1.ReasonReadyInvalidParameters,
 			wantMessage: `CA bundle key "ca.crt" of Secret "pmm-ca": no PEM certificate found`,
 		},
 	}
@@ -604,7 +599,7 @@ func TestDestinationTLS(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			handler := pmmServer("3.8.0")
-			if tt.wantReason == monitoringv1alpha1.ReasonReadyInvalidParameters {
+			if tt.wantReason == monitoringv1.ReasonReadyInvalidParameters {
 				handler = rejectRequests(t)
 			}
 			s := httptest.NewTLSServer(handler)
@@ -636,7 +631,7 @@ func TestDestinationTLSOverHTTPIsNotProbed(t *testing.T) {
 	_, got := reconcile(t, newFakeClient(t, pmmClass(), dst, tokenSecret("token", testToken)))
 
 	ready := readyCondition(t, got)
-	assert.Equal(t, string(monitoringv1alpha1.ReasonReadyInvalidParameters), ready.Reason)
+	assert.Equal(t, string(monitoringv1.ReasonReadyInvalidParameters), ready.Reason)
 	assert.Contains(t, ready.Message, "spec.tls is set but parameters.url")
 }
 
@@ -648,7 +643,7 @@ func TestDestinationOfAnotherAuthModeIsNotProbed(t *testing.T) {
 	res, got := reconcile(t, newFakeClient(t, pmmClass(), dst, tokenSecret("token", testToken)))
 
 	ready := readyCondition(t, got)
-	assert.Equal(t, string(monitoringv1alpha1.ReasonReadyInvalidParameters), ready.Reason)
+	assert.Equal(t, string(monitoringv1.ReasonReadyInvalidParameters), ready.Reason)
 	assert.Equal(t, `authentication mode "BasicAuth" is not supported: the PMM server check authenticates with ServiceAccountToken only`, ready.Message)
 	assert.Equal(t, time.Minute, res.RequeueAfter)
 }
@@ -658,9 +653,9 @@ func TestDestinationReadyKeepsAcceptedAndServerVersion(t *testing.T) {
 	ctx := t.Context()
 	c := newFakeClient(t, pmmClass(), destination("pmm", serve(t, pmmServer("3.8.0"))), tokenSecret("token", testToken))
 
-	dst := &monitoringv1alpha1.MonitoringDestination{}
+	dst := &monitoringv1.MonitoringDestination{}
 	require.NoError(t, c.Get(ctx, destinationKey(), dst))
-	accepted := monitoring.NewCondition(dst, monitoringv1alpha1.MonitoringDestinationConditionAccepted, metav1.ConditionTrue, monitoringv1alpha1.ReasonAccepted, "")
+	accepted := monitoring.NewCondition(dst, monitoringv1.MonitoringDestinationConditionAccepted, metav1.ConditionTrue, monitoringv1.ReasonAccepted, "")
 	require.NoError(t, monitoring.ApplyCondition(ctx, c, dst, dst.Status.Conditions, contractmonitoring.MaterializerFieldOwner, accepted))
 
 	_, dst = reconcile(t, c)
@@ -674,12 +669,12 @@ func TestDestinationReadyKeepsAcceptedAndServerVersion(t *testing.T) {
 	_, dst = reconcile(t, c)
 
 	ready := readyCondition(t, dst)
-	assert.Equal(t, string(monitoringv1alpha1.ReasonUnauthorized), ready.Reason)
+	assert.Equal(t, string(monitoringv1.ReasonUnauthorized), ready.Reason)
 	assert.Equal(t, "3.8.0", dst.Status.ServerVersion)
-	gotAccepted := meta.FindStatusCondition(dst.Status.Conditions, monitoringv1alpha1.MonitoringDestinationConditionAccepted)
+	gotAccepted := meta.FindStatusCondition(dst.Status.Conditions, monitoringv1.MonitoringDestinationConditionAccepted)
 	require.NotNil(t, gotAccepted)
 	assert.Equal(t, metav1.ConditionTrue, gotAccepted.Status)
-	assert.Equal(t, monitoringv1alpha1.ReasonAccepted, gotAccepted.Reason)
+	assert.Equal(t, monitoringv1.ReasonAccepted, gotAccepted.Reason)
 }
 
 func TestDestinationOfOtherClassIsLeftAlone(t *testing.T) {
@@ -712,6 +707,6 @@ func TestDestinationOfEveryClaimedClassIsProbed(t *testing.T) {
 
 	_, dst := reconcile(t, c)
 
-	assert.Equal(t, string(monitoringv1alpha1.ReasonReady), readyCondition(t, dst).Reason)
+	assert.Equal(t, string(monitoringv1.ReasonReady), readyCondition(t, dst).Reason)
 	assert.Equal(t, "3.8.0", dst.Status.ServerVersion)
 }

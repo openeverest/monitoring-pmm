@@ -9,7 +9,7 @@ type: Opaque
 stringData:
   token: glsa_revoked-token
 ---
-apiVersion: monitoring.openeverest.io/v1alpha1
+apiVersion: monitoring.openeverest.io/v1
 kind: MonitoringDestination
 metadata:
   name: pmm-it
