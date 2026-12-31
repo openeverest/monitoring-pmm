@@ -197,6 +197,7 @@ The Secret `get` is cluster-wide, a known limit of this release (OpenEverest 2.0
 
 | monitoring-pmm | OpenEverest | PMM server | Default pmm-client |
 |---|---|---|---|
+| `0.3.x` | `2.0.0` | 3.x | 3.8.0 |
 | `0.2.x` | `2.0.0-rc.1` | 3.x | 3.8.0 |
 | `0.1.x` | `2.0.0-alpha.2` | 3.x | 3.8.0 |
 
