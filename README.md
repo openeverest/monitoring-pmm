@@ -198,7 +198,7 @@ The Secret `get` is cluster-wide, a known limit of this release (OpenEverest 2.0
 | monitoring-pmm | OpenEverest | PMM server | Default pmm-client |
 |---|---|---|---|
 | `0.2.x` | `2.0.0-rc.1` | 3.x | 3.8.0 |
-| `0.1.x` | `2.0.0-alpha.2` and later | 3.x | 3.8.0 |
+| `0.1.x` | `2.0.0-alpha.2` | 3.x | 3.8.0 |
 
 `Chart.yaml` and the `MonitoringClass` carry the annotation `openeverest.io/contract-version`: the contract version of the OpenEverest core this build is made against, the oldest OpenEverest it works with. OpenEverest and its installers read it to decide whether they support the build. To run the build on an OpenEverest release that does not support it, set `compatibility.acknowledge.coreVersion` to that release.
 
